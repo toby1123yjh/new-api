@@ -464,6 +464,7 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 		logModel = "gpt-4o-gizmo-*"
 		extraContent = append(extraContent, fmt.Sprintf("模型 %s", summary.ModelName))
 	}
+	logModel = relayInfo.GetStatisticsModelName(logModel)
 
 	logContent := strings.Join(extraContent, ", ")
 	var other *model.LogOther

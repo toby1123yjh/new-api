@@ -104,6 +104,11 @@ type RelayInfo struct {
 	// separate from OriginModelName and UpstreamModelName so virtual pricing
 	// aliases never participate in channel selection or upstream routing.
 	BillingModelName string
+	// MappingAccountingEnabled identifies an explicit per-mapping choice.
+	// StatisticsModelName never participates in quota calculations.
+	MappingAccountingEnabled bool
+	MappingBillingModelName  string
+	StatisticsModelName      string
 
 	RequestURLPath     string
 	RequestHeaders     map[string]string
@@ -855,6 +860,15 @@ func (info *RelayInfo) GetBillingModelName() string {
 		return info.BillingModelName
 	}
 	return info.OriginModelName
+}
+
+// GetStatisticsModelName preserves each relay's historical log identity unless
+// the administrator explicitly configures accounting for the model mapping.
+func (info *RelayInfo) GetStatisticsModelName(fallback string) string {
+	if info != nil && info.StatisticsModelName != "" {
+		return info.StatisticsModelName
+	}
+	return fallback
 }
 
 func (info *RelayInfo) GetUpstreamModelName() string {

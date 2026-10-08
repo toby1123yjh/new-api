@@ -1140,7 +1140,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
             <DetailSection label={t('Model Mapping')}>
               <DetailRow
                 label={t('Request Model')}
-                value={props.log.model_name}
+                value={other.request_model_name || props.log.model_name}
                 mono
               />
               <DetailRow
@@ -1150,6 +1150,21 @@ export function DetailsDialog(props: DetailsDialogProps) {
               />
             </DetailSection>
           )}
+
+        {other?.billing_model_name && (
+          <DetailRow
+            label={t('Pricing configuration source')}
+            value={other.billing_model_name}
+            mono
+          />
+        )}
+        {other?.statistics_model_name && (
+          <DetailRow
+            label={t('Usage statistics attribution')}
+            value={other.statistics_model_name}
+            mono
+          />
+        )}
 
         {/* Token breakdown (for consume/error types with token data) */}
         {isDisplayableType(props.log.type) && other && (

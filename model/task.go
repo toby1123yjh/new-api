@@ -169,6 +169,9 @@ type TaskBillingContext struct {
 	OriginModelName string                       `json:"origin_model_name,omitempty"` // 模型名称，必须为OriginModelName
 	PerCallBilling  bool                         `json:"per_call_billing,omitempty"`  // 按次计费：跳过轮询阶段的差额结算
 	TieredSnapshot  *billingexpr.BillingSnapshot `json:"tiered_snapshot,omitempty"`
+
+	BillingModelName    string `json:"billing_model_name,omitempty"`
+	StatisticsModelName string `json:"statistics_model_name,omitempty"`
 }
 
 // ResultRetrievable reports whether retrieval surfaces (native query routes,

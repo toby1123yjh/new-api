@@ -127,6 +127,36 @@ type ChannelOtherSettings struct {
 	// rejection. Empty follows the default allow policy. Accepted values:
 	// "", "allow", "safe", "strict".
 	ToolLossPolicy string `json:"tool_loss_policy,omitempty"`
+
+	ModelMappingPolicies map[string]ModelMappingPolicy `json:"model_mapping_policies,omitempty"`
+}
+
+// ModelMappingPolicy keeps pricing and reporting choices independent for one
+// client model. Empty sources preserve the channel's existing behavior.
+type ModelMappingPolicy struct {
+	BillingSource    string `json:"billing_source,omitempty"`
+	StatisticsSource string `json:"statistics_source,omitempty"`
+}
+
+const (
+	ModelMappingSourceRequest  = "request"
+	ModelMappingSourceUpstream = "upstream"
+)
+
+func (s *ChannelOtherSettings) ValidateModelMappingPolicies(mapping map[string]string) error {
+	for name, policy := range s.ModelMappingPolicies {
+		if name == "" || strings.TrimSpace(mapping[name]) == "" {
+			return fmt.Errorf("model_mapping_policies: model %q has no model mapping", name)
+		}
+		for _, source := range []string{policy.BillingSource, policy.StatisticsSource} {
+			switch source {
+			case "", ModelMappingSourceRequest, ModelMappingSourceUpstream:
+			default:
+				return fmt.Errorf("model_mapping_policies: invalid source %q for model %q", source, name)
+			}
+		}
+	}
+	return nil
 }
 
 func (s *ChannelOtherSettings) IsOpenRouterEnterprise() bool {

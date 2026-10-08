@@ -167,6 +167,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			break
 		}
 		service.AppendUsedChannel(c, channel.Id)
+		if newAPIError = relay.PrepareModelMappingBillingForSelectedChannel(c, relayInfo); newAPIError != nil {
+			break
+		}
 		if billingErr := service.PrepareTieredBillingForSelectedGroup(c, relayInfo); billingErr != nil {
 			newAPIError = billingErr
 			break
@@ -627,8 +630,11 @@ func executeTaskSubmissionWith(
 		ModelRatio:      relayInfo.PriceData.ModelRatio,
 		OtherRatios:     relayInfo.PriceData.OtherRatios(),
 		OriginModelName: relayInfo.OriginModelName,
-		PerCallBilling:  common.StringsContains(constant.TaskPricePatches, relayInfo.OriginModelName) || relayInfo.PriceData.UsePrice,
+		PerCallBilling:  common.StringsContains(constant.TaskPricePatches, relayInfo.GetBillingModelName()) || relayInfo.PriceData.UsePrice,
 		TieredSnapshot:  relayInfo.TieredBillingSnapshot,
+
+		BillingModelName:    relayInfo.BillingModelName,
+		StatisticsModelName: relayInfo.StatisticsModelName,
 	}
 	task.Quota = result.Quota
 	task.Data = result.TaskData

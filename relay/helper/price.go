@@ -69,12 +69,23 @@ func HandleGroupRatio(ctx *gin.Context, relayInfo *relaycommon.RelayInfo) hostty
 }
 
 func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens int, meta *types.TokenCountMeta) (hosttypes.PriceData, error) {
-	if info != nil {
-		if matched := resolveBillingModelName(info.GetOriginModelName()); matched != "" && matched != info.OriginModelName {
-			info.BillingModelName = matched
-		}
+	if err := PrepareModelMappingAccounting(c, info); err != nil {
+		return hosttypes.PriceData{}, err
 	}
+	pricingModel := info.OriginModelName
+	if info.MappingBillingModelName != "" {
+		pricingModel = info.MappingBillingModelName
+	}
+	info.BillingModelName = ""
+	if matched := resolveBillingModelName(pricingModel); matched != info.OriginModelName {
+		info.BillingModelName = matched
+	}
+	// A retry may move between expression pricing and legacy pricing.
+	info.TieredBillingSnapshot = nil
 	billingModelName := info.GetBillingModelName()
+	if info.MappingBillingModelName != "" && !HasPriceOrRatioEntry(billingModelName) {
+		return hosttypes.PriceData{}, modelPriceNotConfiguredError(billingModelName, info.UserId)
+	}
 	modelPrice, usePrice := ratio_setting.GetModelPrice(billingModelName, false)
 
 	groupRatioInfo := HandleGroupRatio(c, info)
@@ -214,21 +225,38 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 
 // ModelPriceHelperPerCall 按次/按量计费的 PriceHelper (MJ、Task)
 func ModelPriceHelperPerCall(c *gin.Context, info *relaycommon.RelayInfo) (hosttypes.PriceData, error) {
+	if err := PrepareModelMappingAccounting(c, info); err != nil {
+		return hosttypes.PriceData{}, err
+	}
+	info.BillingModelName = ""
 	groupRatioInfo := HandleGroupRatio(c, info)
+	modelName := info.OriginModelName
+	if info.MappingBillingModelName != "" {
+		modelName = resolveBillingModelName(info.MappingBillingModelName)
+		info.BillingModelName = modelName
+		// Task expressions are handled by RelayTaskSubmit. Other per-call
+		// endpoints must not silently fall back to legacy ratios for an expression.
+		if billing_setting.GetBillingMode(modelName) == billing_setting.BillingModeTieredExpr {
+			return hosttypes.PriceData{}, fmt.Errorf("model %s uses expression pricing, which this per-call endpoint does not support", modelName)
+		}
+		if !HasPriceOrRatioEntry(modelName) {
+			return hosttypes.PriceData{}, modelPriceNotConfiguredError(modelName, info.UserId)
+		}
+	}
 
-	modelPrice, success := ratio_setting.GetModelPrice(info.OriginModelName, true)
+	modelPrice, success := ratio_setting.GetModelPrice(modelName, true)
 	usePrice := success
 	var modelRatio float64
 
 	if !success {
-		defaultPrice, ok := ratio_setting.GetDefaultModelPriceMap()[info.OriginModelName]
+		defaultPrice, ok := ratio_setting.GetDefaultModelPriceMap()[modelName]
 		if ok {
 			modelPrice = defaultPrice
 			usePrice = true
 		} else {
 			var ratioSuccess bool
 			var matchName string
-			modelRatio, ratioSuccess, matchName = ratio_setting.GetModelRatio(info.OriginModelName)
+			modelRatio, ratioSuccess, matchName = ratio_setting.GetModelRatio(modelName)
 			acceptUnsetRatio := false
 			if info.UserSetting.AcceptUnsetRatioModel {
 				acceptUnsetRatio = true

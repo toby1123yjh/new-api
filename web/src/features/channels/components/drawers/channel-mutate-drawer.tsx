@@ -279,6 +279,7 @@ const MODEL_MAPPING_PREVIEW_FALLBACK: Array<{
 const ADVANCED_CUSTOM_ROUTE_TYPE_PREVIEW_LIMIT = 3
 const UPSTREAM_DETECTED_MODEL_PREVIEW_LIMIT = 8
 const SENSITIVE_FORM_FIELDS = [
+  'model_mapping_policies',
   'type',
   'base_url',
   'key',
@@ -2464,6 +2465,13 @@ export function ChannelMutateDrawer({
               <ModelMappingEditor
                 value={field.value || ''}
                 onChange={field.onChange}
+                policies={formValues.model_mapping_policies}
+                onPoliciesChange={(policies) =>
+                  form.setValue('model_mapping_policies', policies, {
+                    shouldDirty: true,
+                  })
+                }
+                accountingDisabled={sensitiveLocked}
                 disabled={isSubmitting}
                 sourceModelOptions={currentModelsArray}
                 targetModelOptions={modelOptions.map((option) => option.value)}
@@ -4954,6 +4962,13 @@ export function ChannelMutateDrawer({
               onClose={closeRedirectPanel}
               mappingCount={mappingCount}
               mappingValue={formValues.model_mapping || ''}
+              policies={formValues.model_mapping_policies}
+              onPoliciesChange={(policies) =>
+                form.setValue('model_mapping_policies', policies, {
+                  shouldDirty: true,
+                })
+              }
+              accountingDisabled={sensitiveLocked}
               onMappingChange={handlePanelMappingChange}
               onMappingCommit={handlePanelMappingCommit}
               onBatchAdd={() =>

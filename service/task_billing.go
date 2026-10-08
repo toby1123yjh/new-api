@@ -27,7 +27,7 @@ func LogTaskConsumption(c *gin.Context, info *relaycommon.RelayInfo, task *model
 	tokenName := c.GetString("token_name")
 	logContent := fmt.Sprintf("操作 %s", info.Action)
 	// 支持任务仅按次计费
-	if common.StringsContains(constant.TaskPricePatches, info.OriginModelName) {
+	if common.StringsContains(constant.TaskPricePatches, info.GetBillingModelName()) {
 		logContent = fmt.Sprintf("%s，按次计费", logContent)
 	} else {
 		var contents []string
@@ -77,10 +77,11 @@ func LogTaskConsumption(c *gin.Context, info *relaycommon.RelayInfo, task *model
 		setTaskImageCount(other, info.PriceData.OtherRatios()["image_count"])
 	}
 	appendTaskLogInfo(task, other)
+	AppendRelayLogAdminInfo(c, info, other)
 	attachQuotaSaturation(c, info, other)
 	model.RecordConsumeLog(c, info.UserId, model.RecordConsumeLogParams{
 		ChannelId: info.ChannelId,
-		ModelName: info.OriginModelName,
+		ModelName: info.GetStatisticsModelName(info.OriginModelName),
 		TokenName: tokenName,
 		Quota:     info.PriceData.Quota,
 		Content:   logContent,
@@ -148,6 +149,14 @@ func taskAdjustTokenQuota(ctx context.Context, task *model.Task, delta int) {
 func taskBillingOther(task *model.Task) *model.LogOther {
 	other := model.NewLogOther()
 	if bc := task.PrivateData.BillingContext; bc != nil {
+		if bc.StatisticsModelName != "" {
+			other.SetPublic("request_model_name", bc.OriginModelName)
+			other.SetPublic("billing_model_name", bc.OriginModelName)
+			if bc.BillingModelName != "" {
+				other.SetPublic("billing_model_name", bc.BillingModelName)
+			}
+			other.SetPublic("statistics_model_name", bc.StatisticsModelName)
+		}
 		other.SetPublic("model_price", bc.ModelPrice)
 		if bc.ModelRatio > 0 {
 			other.SetPublic("model_ratio", bc.ModelRatio)
@@ -249,6 +258,9 @@ func taskBillingContextPriceData(bc *model.TaskBillingContext) *types.PriceData 
 
 // taskModelName 从 BillingContext 或 Properties 中获取模型名称。
 func taskModelName(task *model.Task) string {
+	if bc := task.PrivateData.BillingContext; bc != nil && bc.StatisticsModelName != "" {
+		return bc.StatisticsModelName
+	}
 	if bc := task.PrivateData.BillingContext; bc != nil && bc.OriginModelName != "" {
 		return bc.OriginModelName
 	}
@@ -384,6 +396,12 @@ func RecalculateTaskQuotaByTokens(ctx context.Context, task *model.Task, totalTo
 	}
 
 	modelName := taskModelName(task)
+	if bc := task.PrivateData.BillingContext; bc != nil {
+		modelName = bc.OriginModelName
+		if bc.BillingModelName != "" {
+			modelName = bc.BillingModelName
+		}
+	}
 
 	// 获取模型价格和倍率
 	modelRatio, hasRatioSetting, _ := ratio_setting.GetModelRatio(modelName)

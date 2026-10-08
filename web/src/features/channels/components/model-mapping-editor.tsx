@@ -34,6 +34,12 @@ import { ComboboxInput } from '@/components/ui/combobox-input'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
+import {
+  resolveMappingTarget,
+  type ModelMappingPolicy,
+} from '../lib/model-mapping-validation'
+import { ModelMappingAccounting } from './model-mapping-accounting'
+
 type MappingField = 'from' | 'to'
 
 /**
@@ -59,6 +65,9 @@ type ModelMappingEditorProps = {
   disabled?: boolean
   sourceModelOptions?: string[]
   targetModelOptions?: string[]
+  policies?: Record<string, ModelMappingPolicy>
+  onPoliciesChange?: (policies: Record<string, ModelMappingPolicy>) => void
+  accountingDisabled?: boolean
   /** Shows the batch button; the caller owns the batch dialog. */
   onBatchAdd?: () => void
   /**
@@ -75,6 +84,7 @@ type MappingRow = {
   id: string
   from: string
   to: string
+  policySource: string
 }
 
 const DUPLICATE_MAPPING_SENTINEL = '{ "duplicate_source_models": '
@@ -113,6 +123,9 @@ export function ModelMappingEditor(props: ModelMappingEditorProps) {
     field: MappingField
   } | null>(null)
   const duplicateSources = useMemo(() => getDuplicateSources(rows), [rows])
+  const mapping = Object.fromEntries(
+    rows.map((row) => [row.from.trim(), row.to.trim()])
+  )
   const sourceOptions = useMemo(
     () =>
       (props.sourceModelOptions ?? []).map((model) => ({
@@ -172,12 +185,14 @@ export function ModelMappingEditor(props: ModelMappingEditorProps) {
               id: existing.id,
               from,
               to: toString,
+              policySource: from,
             }
           }
           return {
             id: createRowId(),
             from,
             to: toString,
+            policySource: from,
           }
         })
         // Rows without a request name are not serialized yet; keep them so a
@@ -250,7 +265,12 @@ export function ModelMappingEditor(props: ModelMappingEditorProps) {
       }
       setRows((previous) => [
         ...previous,
-        { id: rowId, from: request.from, to: request.to },
+        {
+          id: rowId,
+          from: request.from,
+          to: request.to,
+          policySource: request.from,
+        },
       ])
     }
     props.onDraftRequestHandled?.()
@@ -300,12 +320,19 @@ export function ModelMappingEditor(props: ModelMappingEditorProps) {
       id: createRowId(),
       from: '',
       to: '',
+      policySource: '',
     }
     pendingRowFocusRef.current = { rowId: newRow.id, field: 'from' }
     syncRows([...rows, newRow])
   }
 
   const handleDeleteRow = (id: string) => {
+    const deleted = rows.find((row) => row.id === id)
+    if (deleted && props.onPoliciesChange) {
+      const policies = { ...props.policies }
+      delete policies[deleted.policySource]
+      props.onPoliciesChange(policies)
+    }
     syncRows(rows.filter((row) => row.id !== id))
     commit()
   }
@@ -315,8 +342,28 @@ export function ModelMappingEditor(props: ModelMappingEditorProps) {
     field: MappingField,
     newValue: string
   ) => {
+    const source = newValue.trim()
+    const canRenamePolicy =
+      field === 'from' &&
+      source !== '' &&
+      !rows.some((row) => row.id !== id && row.from.trim() === source)
+    if (canRenamePolicy && props.onPoliciesChange) {
+      const previous = rows.find((row) => row.id === id)?.policySource
+      if (previous && previous !== source && props.policies?.[previous]) {
+        const policies = { ...props.policies }
+        delete policies[previous]
+        policies[source] = props.policies[previous]
+        props.onPoliciesChange(policies)
+      }
+    }
     const updatedRows = rows.map((row) =>
-      row.id === id ? { ...row, [field]: newValue } : row
+      row.id === id
+        ? {
+            ...row,
+            [field]: newValue,
+            policySource: canRenamePolicy ? source : row.policySource,
+          }
+        : row
     )
     syncRows(updatedRows)
   }
@@ -465,47 +512,68 @@ export function ModelMappingEditor(props: ModelMappingEditorProps) {
                 <div className='w-10' />
               </div>
               {visibleRows.map((row) => (
-                <div
-                  key={row.id}
-                  className='grid grid-cols-[1fr_1fr_auto] gap-2'
-                >
-                  <ComboboxInput
-                    id={rowInputId(row.id, 'from')}
-                    options={sourceOptions}
-                    value={row.from}
-                    onValueChange={(value) =>
-                      handleRowChange(row.id, 'from', value)
-                    }
-                    placeholder='gpt-3.5-turbo'
-                    emptyText='No matching items'
-                    allowCustomValue
-                    disabled={props.disabled}
-                    aria-label={t('Request Model Name')}
-                  />
-                  <ComboboxInput
-                    id={rowInputId(row.id, 'to')}
-                    options={targetOptions}
-                    value={row.to}
-                    onValueChange={(value) =>
-                      handleRowChange(row.id, 'to', value)
-                    }
-                    placeholder='gpt-3.5-turbo-0125'
-                    emptyText='No matching items'
-                    allowCustomValue
-                    disabled={props.disabled}
-                    aria-label={t('Upstream Model Name')}
-                  />
-                  <Button
-                    type='button'
-                    variant='ghost'
-                    size='icon'
-                    onClick={() => handleDeleteRow(row.id)}
-                    disabled={props.disabled}
-                    className='h-10 w-10'
-                    aria-label={t('Delete mapping')}
-                  >
-                    <Trash2 className='h-4 w-4' aria-hidden='true' />
-                  </Button>
+                <div key={row.id} className='space-y-3 rounded-lg border p-3'>
+                  <div className='grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2'>
+                    <ComboboxInput
+                      id={rowInputId(row.id, 'from')}
+                      options={sourceOptions}
+                      value={row.from}
+                      onValueChange={(value) =>
+                        handleRowChange(row.id, 'from', value)
+                      }
+                      placeholder='gpt-3.5-turbo'
+                      emptyText='No matching items'
+                      allowCustomValue
+                      disabled={props.disabled}
+                      aria-label={t('Request Model Name')}
+                    />
+                    <ComboboxInput
+                      id={rowInputId(row.id, 'to')}
+                      options={targetOptions}
+                      value={row.to}
+                      onValueChange={(value) =>
+                        handleRowChange(row.id, 'to', value)
+                      }
+                      placeholder='gpt-3.5-turbo-0125'
+                      emptyText='No matching items'
+                      allowCustomValue
+                      disabled={props.disabled}
+                      aria-label={t('Upstream Model Name')}
+                    />
+                    <Button
+                      type='button'
+                      variant='ghost'
+                      size='icon'
+                      onClick={() => handleDeleteRow(row.id)}
+                      disabled={props.disabled}
+                      className='h-10 w-10'
+                      aria-label={t('Delete mapping')}
+                    >
+                      <Trash2 className='h-4 w-4' aria-hidden='true' />
+                    </Button>
+                  </div>
+                  {props.onPoliciesChange && (
+                    <ModelMappingAccounting
+                      clientModel={row.from.trim()}
+                      upstreamModel={
+                        row.to.trim()
+                          ? resolveMappingTarget(mapping, row.from.trim())
+                          : null
+                      }
+                      policy={props.policies?.[row.policySource]}
+                      disabled={
+                        props.disabled ||
+                        props.accountingDisabled ||
+                        duplicateSources.length > 0
+                      }
+                      onChange={(policy) =>
+                        props.onPoliciesChange?.({
+                          ...props.policies,
+                          [row.from.trim()]: policy,
+                        })
+                      }
+                    />
+                  )}
                 </div>
               ))}
               {visibleRows.length === 0 && (
@@ -532,8 +600,22 @@ export function ModelMappingEditor(props: ModelMappingEditorProps) {
             <Plus className='mr-2 h-4 w-4' />
             {t('Add Mapping')}
           </Button>
+          {props.onPoliciesChange && rows.length > 0 && (
+            <p className='text-muted-foreground text-xs'>
+              {t(
+                'Changes apply only to new requests. Historical records keep their original attribution.'
+              )}
+            </p>
+          )}
         </TabsContent>
         <TabsContent value='json' className='space-y-2'>
+          {props.onPoliciesChange && (
+            <p className='text-muted-foreground text-xs'>
+              {t(
+                'Configure pricing and statistics in Visual mode. Existing choices are preserved when editing JSON.'
+              )}
+            </p>
+          )}
           <p className='text-muted-foreground text-sm'>
             {t(
               'JSON keys are request model names; values are upstream model names.'

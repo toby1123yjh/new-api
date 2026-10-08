@@ -248,6 +248,16 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 
 	// 4. 价格计算：基础模型价格
 	info.OriginModelName = modelName
+	mappingAccountingWasEnabled := info.MappingAccountingEnabled
+	if err := helper.PrepareModelMappingAccounting(c, info); err != nil {
+		return nil, service.TaskErrorWrapperLocal(err, "model_mapping_failed", http.StatusBadRequest)
+	}
+	info.BillingModelName = ""
+	info.TieredBillingSnapshot = nil
+	if info.MappingBillingModelName != "" {
+		modelName = info.MappingBillingModelName
+		info.BillingModelName = modelName
+	}
 	var priceData types.PriceData
 	var err error
 	pluginKey := c.GetString("task_plugin_key")
@@ -256,7 +266,14 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 	if pinnedPlugin.Plugin != nil {
 		pluginKey = pinnedPlugin.Plugin.Meta.Key
 	}
-	exprStr, exists := billing_setting.ResolveTaskBillingExpr(pluginKey, modelName, info.UpstreamModelName)
+	fallbackModel := info.UpstreamModelName
+	if info.MappingAccountingEnabled {
+		fallbackModel = modelName
+	}
+	exprStr, exists := billing_setting.ResolveTaskBillingExpr(pluginKey, modelName, fallbackModel)
+	if info.MappingBillingModelName != "" && !exists && !helper.HasPriceOrRatioEntry(modelName) {
+		return nil, service.TaskErrorWrapperLocal(fmt.Errorf("model %s price not configured", modelName), "model_price_error", http.StatusBadRequest)
+	}
 	useTiered := exists || billing_setting.GetBillingMode(modelName) == billing_setting.BillingModeTieredExpr
 	if useTiered {
 		provider, supported := adaptor.(channel.TaskUsageFactsProvider)
@@ -336,6 +353,11 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 		if apiErr := service.PreConsumeBilling(c, info.PriceData.Quota, info); apiErr != nil {
 			return nil, service.TaskErrorFromAPIError(apiErr)
 		}
+	} else if info.Billing != nil && (mappingAccountingWasEnabled || info.MappingAccountingEnabled) {
+		if err := info.Billing.Reserve(info.PriceData.Quota); err != nil {
+			return nil, service.TaskErrorWrapperLocal(err, "insufficient_quota", http.StatusForbidden)
+		}
+		info.FinalPreConsumedQuota = info.Billing.GetPreConsumedQuota()
 	}
 
 	// 8. 构建请求体

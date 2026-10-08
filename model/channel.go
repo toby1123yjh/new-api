@@ -1012,6 +1012,15 @@ func (channel *Channel) ValidateSettings() error {
 	if err := channelOtherSettings.ValidateToolLossPolicy(); err != nil {
 		return err
 	}
+	if len(channelOtherSettings.ModelMappingPolicies) > 0 {
+		mapping := make(map[string]string)
+		if err := common.UnmarshalJsonStr(channel.GetModelMapping(), &mapping); err != nil {
+			return fmt.Errorf("invalid model mapping: %w", err)
+		}
+		if err := channelOtherSettings.ValidateModelMappingPolicies(mapping); err != nil {
+			return err
+		}
+	}
 	if preset := common.GetAdvancedCustomPreset(channel.Type); preset != nil {
 		channelOtherSettings.AdvancedCustom = preset
 	}

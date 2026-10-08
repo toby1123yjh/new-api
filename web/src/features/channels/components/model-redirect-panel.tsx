@@ -27,6 +27,7 @@ import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 
+import type { ModelMappingPolicy } from '../lib/model-mapping-validation'
 import {
   ModelMappingEditor,
   type ModelMappingDraftRequest,
@@ -38,6 +39,9 @@ type ModelRedirectPanelProps = {
   onClose: () => void
   mappingCount: number
   mappingValue: string
+  policies?: Record<string, ModelMappingPolicy>
+  onPoliciesChange?: (policies: Record<string, ModelMappingPolicy>) => void
+  accountingDisabled?: boolean
   onMappingChange: (value: string) => void
   /** Called once an edit settles; the drawer syncs the model list here. */
   onMappingCommit: (value: string) => void
@@ -98,6 +102,9 @@ export function ModelRedirectPanel(props: ModelRedirectPanelProps) {
       <ModelMappingEditor
         value={props.mappingValue}
         onChange={props.onMappingChange}
+        policies={props.policies}
+        onPoliciesChange={props.onPoliciesChange}
+        accountingDisabled={props.accountingDisabled}
         onCommit={props.onMappingCommit}
         onBatchAdd={props.onBatchAdd}
         disabled={props.disabled}

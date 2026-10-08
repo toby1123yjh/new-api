@@ -54,6 +54,14 @@ const SUPPORTED_PROXY_PROTOCOLS = new Set([
   'socks5h:',
 ])
 
+const modelMappingPoliciesSchema = z.record(
+  z.string(),
+  z.object({
+    billing_source: z.enum(['', 'request', 'upstream']).optional(),
+    statistics_source: z.enum(['', 'request', 'upstream']).optional(),
+  })
+)
+
 function isOptionalProxyURL(value: string | undefined): boolean {
   const trimmedValue = value?.trim() || ''
   if (!trimmedValue) return true
@@ -220,6 +228,7 @@ export const channelFormSchema = z
         isOptionalModelMapping,
         'Model mapping must be a JSON object with string values'
       ),
+    model_mapping_policies: modelMappingPoliciesSchema.optional(),
     priority: z.number().optional(),
     weight: z.number().optional(),
     test_model: z.string().optional(),
@@ -437,6 +446,7 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   models: '',
   group: ['default'],
   model_mapping: '',
+  model_mapping_policies: {},
   priority: 0,
   weight: 0,
   test_model: '',
@@ -555,10 +565,14 @@ export function transformChannelToFormDefaults(
   let upstreamModelUpdateAutoSyncEnabled = false
   let upstreamModelUpdateIgnoredModels = ''
   let advancedCustom = ''
+  let modelMappingPolicies = {}
 
   if (channel.settings) {
     try {
       const parsed = JSON.parse(channel.settings)
+      modelMappingPolicies =
+        modelMappingPoliciesSchema.safeParse(parsed.model_mapping_policies)
+          .data ?? {}
       vertexKeyType = parsed.vertex_key_type || 'json'
       azureResponsesVersion = parsed.azure_responses_version || ''
       isEnterpriseAccount = parsed.openrouter_enterprise === true
@@ -599,6 +613,7 @@ export function transformChannelToFormDefaults(
     models: channel.models || '',
     group: parseGroups(channel.group || 'default'),
     model_mapping: channel.model_mapping || '',
+    model_mapping_policies: modelMappingPolicies,
     priority: channel.priority || 0,
     weight: channel.weight || 0,
     test_model: channel.test_model || '',
@@ -696,6 +711,24 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
       // eslint-disable-next-line no-console
       console.error('Failed to parse existing settings:', error)
     }
+  }
+
+  const mapping: Record<string, string> = JSON.parse(
+    formData.model_mapping?.trim() || '{}'
+  )
+  const policies = Object.fromEntries(
+    Object.entries(formData.model_mapping_policies ?? {}).filter(
+      ([source, policy]) =>
+        Object.hasOwn(mapping, source) &&
+        Boolean(mapping[source]) &&
+        (policy.billing_source === 'upstream' ||
+          policy.statistics_source === 'upstream')
+    )
+  )
+  if (Object.keys(policies).length > 0) {
+    settingsObj.model_mapping_policies = policies
+  } else {
+    delete settingsObj.model_mapping_policies
   }
 
   // Add vertex_key_type for Vertex AI channels (type 41)

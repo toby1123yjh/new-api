@@ -17,6 +17,27 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 // ============================================================================
+
+export type ModelMappingPolicy = {
+  billing_source?: '' | 'request' | 'upstream'
+  statistics_source?: '' | 'request' | 'upstream'
+}
+
+export function resolveMappingTarget(
+  mapping: Record<string, string>,
+  source: string
+): string | null {
+  const seen = new Set<string>()
+  let current = source
+  while (Object.hasOwn(mapping, current) && mapping[current]) {
+    const next = mapping[current]
+    if (next === current) return current
+    if (seen.has(next)) return null
+    seen.add(current)
+    current = next
+  }
+  return current
+}
 // Model Mapping Validation Utilities
 // ============================================================================
 
@@ -36,7 +57,7 @@ export function parseModelsString(modelsStr: string): string[] {
  * Format models array to string
  */
 export function formatModelsArray(models: string[]): string {
-  return Array.from(new Set(models)).join(',')
+  return [...new Set(models)].join(',')
 }
 
 /**
@@ -65,7 +86,7 @@ export function extractMappingSourceModels(modelMapping: string): string[] {
       .map((key) => key.trim())
       .filter(Boolean)
 
-    return Array.from(new Set(keys))
+    return [...new Set(keys)]
   } catch {
     return []
   }
@@ -90,7 +111,7 @@ export function extractRedirectModels(modelMapping: string): string[] {
       .map((value) => (typeof value === 'string' ? value.trim() : undefined))
       .filter((value): value is string => Boolean(value))
 
-    return Array.from(new Set(values))
+    return [...new Set(values)]
   } catch {
     return []
   }
@@ -157,7 +178,7 @@ export function findMissingModelsInMapping(
     .map((key) => normalizeModelName(key))
     .filter((key) => key && !modelSet.has(key))
 
-  return Array.from(new Set(missingModels))
+  return [...new Set(missingModels)]
 }
 
 /**
@@ -239,9 +260,7 @@ export function categorizeModelsWithRedirect(
   ])
 
   const redirectOnlySet = new Set(
-    Array.from(normalizedRedirectModels).filter(
-      (m) => !normalizedCurrentModels.has(m)
-    )
+    [...normalizedRedirectModels].filter((m) => !normalizedCurrentModels.has(m))
   )
 
   return {

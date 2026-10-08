@@ -73,6 +73,11 @@ func AppendRelayLogAdminInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo,
 	}
 	other.SetAdmin("use_channel", ctx.GetStringSlice("use_channel"))
 	if relayInfo != nil {
+		if relayInfo.MappingAccountingEnabled {
+			other.SetPublic("request_model_name", relayInfo.OriginModelName)
+			other.SetPublic("billing_model_name", relayInfo.GetBillingModelName())
+			other.SetPublic("statistics_model_name", relayInfo.StatisticsModelName)
+		}
 		if billingModel := relayInfo.GetBillingModelName(); billingModel != "" && billingModel != relayInfo.OriginModelName {
 			other.SetAdmin("billing_model", billingModel)
 		}
@@ -320,6 +325,11 @@ func GenerateClaudeOtherInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo,
 
 func GenerateMjOtherInfo(relayInfo *relaycommon.RelayInfo, priceData hosttypes.PriceData) *model.LogOther {
 	other := model.NewLogOther()
+	if relayInfo.MappingAccountingEnabled {
+		other.SetPublic("request_model_name", relayInfo.OriginModelName)
+		other.SetPublic("billing_model_name", relayInfo.GetBillingModelName())
+		other.SetPublic("statistics_model_name", relayInfo.StatisticsModelName)
+	}
 	other.SetPublic("model_price", priceData.ModelPrice)
 	other.SetPublic("group_ratio", priceData.GroupRatioInfo.GroupRatio)
 	if priceData.GroupRatioInfo.HasSpecialRatio {
